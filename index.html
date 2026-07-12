@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>每日复盘</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root { --bg:#f5f5f7; --card:#fff; --text:#1d1d1f; --sub:#86868b; --blue:#0071e3; --red:#ff3b30; --green:#34c759; --orange:#ff9500; --purple:#af52de; }
+* { margin:0;padding:0;box-sizing:border-box; }
+body { font-family:-apple-system,system-ui,sans-serif; background:var(--bg); color:var(--text); max-width:480px; margin:auto; min-height:100vh; }
+.header { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--card); position:sticky; top:0; z-index:10; border-bottom:1px solid #e5e5ea; }
+.header h1 { font-size:18px; font-weight:700; }
+.header button { background:none; border:none; font-size:20px; padding:6px; cursor:pointer; }
+
+/* 日历 */
+.calendar { padding:0 12px; }
+.weekdays { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; font-size:12px; color:var(--sub); padding:8px 0; }
+.days { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; }
+.day { aspect-ratio:1.1; display:flex; flex-direction:column; align-items:center; justify-content:center; border-radius:12px; cursor:pointer; font-size:15px; position:relative; }
+.day:hover { background:#e8e8ed; }
+.day.today { background:var(--blue); color:#fff; font-weight:700; }
+.day.other { color:#ccc; pointer-events:none; }
+.day .tag { font-size:9px; padding:1px 5px; border-radius:6px; margin-top:1px; max-width:90%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.day .dot { width:5px;height:5px;border-radius:50%;background:var(--red);position:absolute;bottom:4px; }
+.day.today .dot{background:#fff;} .day.today .tag{color:#fff;}
+
+/* 笔记页 */
+.note-page { display:none;flex-direction:column;height:100vh; }
+.note-page.show { display:flex; }
+.note-area { display:flex;flex-direction:column;flex:1;min-height:0; }
+.note-area textarea { flex:1;border:none;padding:12px 16px;font-size:15px;resize:none;background:var(--bg);outline:none;line-height:1.6; }
+.tag-row { display:flex;gap:6px;padding:8px 12px;align-items:center; }
+.tag-row input { flex:1;border:1px solid #d1d1d6;border-radius:8px;padding:8px 12px;font-size:14px; }
+.tag-row button { background:var(--orange);color:#fff;border:none;border-radius:8px;padding:8px 12px;font-weight:600;cursor:pointer;font-size:13px; }
+.tag-badge { display:inline-block;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:600;margin:2px;cursor:pointer; }
+.note-bar { display:flex;gap:8px;padding:6px 12px; }
+.note-bar button { padding:8px 16px;border-radius:20px;border:none;font-size:13px;font-weight:600;cursor:pointer; }
+.btn-save { background:var(--blue);color:#fff; }
+.btn-ai  { background:var(--green);color:#fff; }
+.chat-area { display:flex;flex-direction:column;border-top:2px solid #e5e5ea;background:#fff;max-height:42vh; }
+.chat-area .msgs { flex:1;overflow-y:auto;padding:8px 12px;min-height:50px; }
+.chat-msg { margin:6px 0;max-width:85%;padding:8px 12px;border-radius:14px;line-height:1.5;font-size:14px;white-space:pre-wrap; }
+.chat-msg.you { background:var(--blue);color:#fff;margin-left:auto;border-bottom-right-radius:4px; }
+.chat-msg.ai  { background:#e8e8ed;margin-right:auto;border-bottom-left-radius:4px; }
+.chat-input { display:flex;padding:6px 8px;gap:6px; }
+.chat-input input { flex:1;border:1px solid #d1d1d6;border-radius:18px;padding:8px 14px;font-size:14px;outline:none; }
+.chat-input button { background:var(--blue);color:#fff;border:none;border-radius:18px;padding:8px 14px;font-weight:600;font-size:14px;cursor:pointer; }
+
+/* 待办 */
+.todo-item { display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f0f0f3; }
+.todo-item input[type=checkbox] { width:18px;height:18px;accent-color:var(--green); }
+.todo-item .txt { flex:1;font-size:14px; }
+.todo-item.done .txt { text-decoration:line-through;color:var(--sub); }
+.todo-item .del { background:none;border:none;color:var(--sub);cursor:pointer;font-size:14px; }
+
+/* 登录页 */
+.login-page { display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;padding:20px; }
+.login-page h2 { margin-bottom:20px; }
+.login-page input { width:100%;padding:12px;border:1px solid #d1d1d6;border-radius:10px;font-size:15px;margin:6px 0; }
+.login-page button { width:100%;padding:12px;border:none;border-radius:10px;font-size:16px;font-weight:600;cursor:pointer;margin:6px 0; }
+.btn-login { background:var(--blue);color:#fff; }
+.btn-signup { background:var(--green);color:#fff; }
+
+/* 日期选择器 */
+.picker-bg { display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.3);z-index:30;justify-content:center;align-items:center; }
+.picker-bg.show { display:flex; }
+.picker-box { background:var(--card);border-radius:16px;padding:20px;width:280px; }
+.picker-box h3 { text-align:center;margin-bottom:12px; }
+.picker-box select { width:48%;padding:10px;border:1px solid #d1d1d6;border-radius:8px;font-size:16px;margin:4px 1%; }
+.picker-box button { width:100%;margin-top:12px;padding:10px;border:none;border-radius:10px;font-size:16px;font-weight:600;cursor:pointer;background:var(--blue);color:#fff; }
+
+/* 通用页面 */
+.page { display:none; }
+.page.show { display:block; }
+.settings { padding:16px; }
+.settings label { display:block;font-size:14px;color:var(--sub);margin:12px 0 4px; }
+.settings input { width:100%;padding:10px;border:1px solid #d1d1d6;border-radius:8px;font-size:15px; }
+.loading::after { content:'';display:inline-block;width:10px;height:10px;border:2px solid var(--blue);border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite;margin-left:4px; }
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.cd-box { background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:6px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.04); }
+</style>
+</head>
+<body>
+
+<!-- 登录页 -->
+<div id="loginPage" class="login-page">
+  <h2>📅 每日复盘</h2>
+  <p style="color:var(--sub);margin-bottom:16px;">注册账号后，数据在所有设备同步</p>
+  <input id="le" type="email" placeholder="邮箱">
+  <input id="lp" type="password" placeholder="密码">
+  <button class="btn-login" onclick="doLogin()">登录</button>
+  <button class="btn-signup" onclick="doSignup()">注册新账号</button>
+  <p id="lmsg" style="color:var(--red);font-size:13px;margin-top:8px;"></p>
+</div>
+
+<!-- 日历首页 -->
+<div id="home" class="page">
+  <div class="header">
+    <button onclick="chM(-1)">←</button>
+    <h1 id="mt" style="cursor:pointer" onclick="showPicker()"></h1>
+    <button onclick="chM(1)">→</button>
+    <div style="display:flex;gap:4px;">
+      <button onclick="showCDs()">📆</button>
+      <button onclick="doLogout()">🚪</button>
+    </div>
+  </div>
+  <div style="padding:0 16px 8px;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+      <span style="font-weight:700;font-size:15px;">📋 今日待办</span>
+      <span style="font-size:12px;color:var(--sub);" id="todoDate"></span>
+    </div>
+    <div id="todoList"></div>
+    <div style="display:flex;gap:6px;">
+      <input id="todoInp" placeholder="添加待办..." style="flex:1;border:1px solid #d1d1d6;border-radius:8px;padding:8px 12px;font-size:14px;" onkeydown="if(event.key==='Enter')addTodo()">
+      <button onclick="addTodo()" style="background:var(--blue);color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;">+</button>
+    </div>
+  </div>
+  <div class="calendar">
+    <div class="weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+    <div class="days" id="dg"></div>
+  </div>
+</div>
+
+<!-- 笔记页 -->
+<div class="note-page" id="np">
+  <div class="header">
+    <button onclick="closeN()">←</button>
+    <h1 id="ntt"></h1>
+    <button onclick="askAI()">💬</button>
+  </div>
+  <div class="tag-row">
+    <span style="font-size:13px;color:var(--sub)">🏷</span>
+    <input id="ti" placeholder="添加标签..." onkeydown="if(event.key==='Enter')addTag()">
+    <button onclick="addTag()">添加</button>
+  </div>
+  <div id="tags" style="padding:0 12px 4px;"></div>
+  <div class="note-area">
+    <textarea id="nt" placeholder="今天做了什么..."></textarea>
+    <div class="note-bar">
+      <button class="btn-save" onclick="saveN()">保存</button>
+      <button class="btn-ai" onclick="askAI()">🤖 AI整理</button>
+    </div>
+  </div>
+  <div class="chat-area">
+    <div class="msgs" id="cm"><div style="color:var(--sub);text-align:center;padding:20px;font-size:14px;">点 🤖 让AI帮你深度分析</div></div>
+    <div class="chat-input">
+      <input id="ci" placeholder="和AI聊聊..." onkeydown="if(event.key==='Enter')send()">
+      <button onclick="send()">发送</button>
+    </div>
+  </div>
+</div>
+
+<!-- 倒数日 -->
+<div id="cdpage" class="page" style="padding-top:0;">
+  <div class="header">
+    <button onclick="closeCDs()">←</button>
+    <h1>倒数日</h1>
+    <div></div>
+  </div>
+  <div style="padding:12px 16px;" id="cdList"></div>
+</div>
+
+<!-- 日期选择器 -->
+<div class="picker-bg" id="pkb" onclick="if(event.target===this)hidePicker()">
+  <div class="picker-box"><h3>快速跳转</h3><select id="py"></select><select id="pm"></select><button onclick="jumpDate()">跳转</button></div>
+</div>
+
+<!-- 设置 -->
+<div id="sp" class="page settings">
+  <div class="header">
+    <button onclick="closeSet()">←</button>
+    <h1>API + 同步</h1>
+    <div></div>
+  </div>
+  <label>DeepSeek API Key</label>
+  <input id="ak" type="password" placeholder="输入API Key">
+  <p style="font-size:12px;color:var(--sub);margin:4px 0;">platform.deepseek.com → 注册 → API Keys</p>
+  <label>Supabase URL</label>
+  <input id="su" placeholder="https://xxxxx.supabase.co">
+  <label>Supabase Anon Key</label>
+  <input id="sk" type="password" placeholder="anon key">
+  <p style="font-size:12px;color:var(--sub);margin:4px 0;">supabase.com → 创建项目 → Settings → API</p>
+  <button class="btn-save" style="width:100%;padding:12px;border:none;border-radius:10px;font-size:16px;font-weight:600;cursor:pointer;margin-top:12px;" onclick="saveSet()">保存</button>
+</div>
+
+<script>
+// ====== Supabase 配置 ======
+const SB_URL = localStorage.getItem('su') || '';
+const SB_KEY = localStorage.getItem('sk') || '';
+let sb = null;
+if (SB_URL && SB_KEY) sb = supabase.createClient(SB_URL, SB_KEY);
+
+// ====== 数据 ======
+function bj() { return new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Shanghai'})); }
+let y = bj().getFullYear(), m = bj().getMonth(), sel = null, curTags = [], msgs = [];
+let notes = {}, tagsDB = {}, todos = {};
+let apiKey = localStorage.getItem('ak') || '';
+const API='https://api.deepseek.com/chat/completions', MODEL='deepseek-chat';
+const TAG_COLORS = ['#ff9500','#ff3b30','#34c759','#0071e3','#af52de','#ff6b9d','#00c7be','#ffcc00'];
+
+// ====== 认证 ======
+async function doSignup() {
+  let e = document.getElementById('le').value.trim(), p = document.getElementById('lp').value;
+  if (!e||!p) { document.getElementById('lmsg').textContent='填写邮箱和密码'; return; }
+  document.getElementById('lmsg').textContent = '注册中...';
+  let {data,error} = await sb.auth.signUp({email:e,password:p});
+  if (error) { document.getElementById('lmsg').textContent = error.message; return; }
+  document.getElementById('lmsg').textContent = '注册成功！检查邮箱确认链接，然后登录';
+}
+async function doLogin() {
+  let e = document.getElementById('le').value.trim(), p = document.getElementById('lp').value;
+  if (!e||!p) { document.getElementById('lmsg').textContent='填写邮箱和密码'; return; }
+  document.getElementById('lmsg').textContent = '登录中...';
+  let {data,error} = await sb.auth.signInWithPassword({email:e,password:p});
+  if (error) { document.getElementById('lmsg').textContent=error.message; return; }
+  document.getElementById('loginPage').style.display='none';
+  document.getElementById('home').classList.add('show');
+  await loadData(); rc();
+}
+async function doLogout() { await sb.auth.signOut(); location.reload(); }
+
+// ====== 数据加载/保存 ======
+async function loadData() {
+  let uid = sb.auth.getUser()?.data?.user?.id; if (!uid) return;
+  let {data} = await sb.from('user_data').select('*').eq('user_id',uid);
+  notes={};tagsDB={};todos={};
+  if (data) data.forEach(r=>{
+    if (r.notes) notes[r.date]=r.notes;
+    if (r.tags) tagsDB[r.date]=r.tags;
+    if (r.todos) todos[r.date]=r.todos;
+  });
+}
+async function saveAll() {
+  let uid = (await sb.auth.getUser()).data.user.id, ds=sel;
+  await sb.from('user_data').upsert({user_id:uid,date:ds,notes:notes[ds]||'',tags:tagsDB[ds]||[],todos:todos[todoKey()]||[]},{onConflict:'user_id,date'});
+}
+
+// ====== 日历 ======
+function fmt(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function rc() {
+  document.getElementById('mt').textContent = `${y}年${m+1}月`;
+  let fd=new Date(y,m,1).getDay(),dim=new Date(y,m+1,0).getDate(),td=bj(),ts=fmt(td),h='';
+  for (let i=0;i<fd;i++) h+='<div class="day other"></div>';
+  for (let d=1;d<=dim;d++){
+    let ds=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    let tgs=tagsDB[ds]||[], hn=notes[ds]&&notes[ds].trim();
+    let tHtml=tgs.map((tg,i)=>`<span class="tag" style="background:${TAG_COLORS[i%8]}33;color:${TAG_COLORS[i%8]}">${tg}</span>`).join('');
+    h+=`<div class="day${ds===ts?' today':''}" onclick="openN('${ds}')">${d}${tHtml}${hn?'<div class="dot"></div>':''}</div>`;
+  }
+  document.getElementById('dg').innerHTML=h;
+  renderTodos();
+}
+function chM(d){m+=d;if(m>11){m=0;y++;}if(m<0){m=11;y--;}rc();}
+
+// ====== 日期选择器 ======
+function showPicker() {
+  document.getElementById('pkb').classList.add('show');
+  let py=document.getElementById('py'),pm=document.getElementById('pm'),cy=bj().getFullYear();
+  py.innerHTML='';for(let i=cy-5;i<=cy+5;i++)py.innerHTML+=`<option value="${i}"${i===y?' selected':''}>${i}年</option>`;
+  pm.innerHTML='';for(let i=0;i<12;i++)pm.innerHTML+=`<option value="${i}"${i===m?' selected':''}>${i+1}月</option>`;
+}
+function hidePicker(){document.getElementById('pkb').classList.remove('show');}
+function jumpDate(){y=+document.getElementById('py').value;m=+document.getElementById('pm').value;hidePicker();rc();}
+
+// ====== 笔记 ======
+function openN(ds){sel=ds;msgs=[];curTags=[...(tagsDB[ds]||[])];document.getElementById('ntt').textContent=ds;document.getElementById('nt').value=notes[ds]||'';document.getElementById('cm').innerHTML='<div style="color:var(--sub);text-align:center;padding:20px;font-size:14px;">点 🤖 让AI帮你深度分析</div>';renderTags();document.getElementById('home').classList.remove('show');document.getElementById('np').classList.add('show');}
+function closeN(){document.getElementById('np').classList.remove('show');document.getElementById('home').classList.add('show');rc();}
+async function saveN(){notes[sel]=document.getElementById('nt').value;tagsDB[sel]=curTags;await saveAll();closeN();}
+function addTag(){let v=document.getElementById('ti').value.trim();if(!v)return;if(curTags.includes(v)){document.getElementById('ti').value='';return;}curTags.push(v);document.getElementById('ti').value='';renderTags();}
+function rmTag(i){curTags.splice(i,1);renderTags();}
+function renderTags(){document.getElementById('tags').innerHTML=curTags.map((t,i)=>`<span class="tag-badge" style="background:${TAG_COLORS[i%8]}22;color:${TAG_COLORS[i%8]}" onclick="rmTag(${i})">${t} ✕</span>`).join('');}
+
+// ====== 待办 ======
+function todoKey(){return fmt(bj());}
+function renderTodos(){
+  let k=todoKey(),list=todos[k]||[];
+  document.getElementById('todoDate').textContent=k;
+  document.getElementById('todoList').innerHTML=list.map((t,i)=>`<div class="todo-item${t.done?' done':''}"><input type="checkbox"${t.done?' checked':''}onchange="toggleTodo(${i})"><span class="txt">${t.txt}</span><button class="del"onclick="delTodo(${i})">✕</button></div>`).join('');
+}
+async function addTodo(){let inp=document.getElementById('todoInp'),v=inp.value.trim();if(!v)return;let k=todoKey();if(!todos[k])todos[k]=[];todos[k].push({txt:v,done:false});inp.value='';await saveAll();renderTodos();}
+async function toggleTodo(i){let k=todoKey();todos[k][i].done=!todos[k][i].done;await saveAll();renderTodos();}
+async function delTodo(i){let k=todoKey();todos[k].splice(i,1);await saveAll();renderTodos();}
+
+// ====== 倒数日 ======
+function showCDs(){document.getElementById('home').classList.remove('show');document.getElementById('cdpage').classList.add('show');let td=bj(),today=new Date(td.getFullYear(),td.getMonth(),td.getDate()),items=[];for(let ds in tagsDB){if(!tagsDB[ds]||tagsDB[ds].length===0)continue;let[yy,mm,dd]=ds.split('-').map(Number);let d=new Date(yy,mm-1,dd),diff=Math.ceil((d-today)/86400000);items.push({ds,tags:tagsDB[ds],diff});}items.sort((a,b)=>a.diff-b.diff);document.getElementById('cdList').innerHTML=items.length===0?'<p style="color:var(--sub);text-align:center;padding:40px;">还没有标签</p>':items.map(it=>`<div class="cd-box"onclick="closeCDs();openN('${it.ds}')"style="display:flex;justify-content:space-between;align-items:center;"><div><div style="font-weight:700;font-size:16px;">${it.tags.join(' · ')}</div><div style="font-size:12px;color:var(--sub);">${it.ds}</div></div><div style="font-size:32px;font-weight:800;color:${it.diff===0?'var(--red)':it.diff<=3?'var(--orange)':'var(--blue)'}">${it.diff===0?'🎉':it.diff}<span style="font-size:14px;">${it.diff===0?'今天':it.diff===1?'天':it.diff<=3?'天':''}</span></div></div>`).join('');}
+function closeCDs(){document.getElementById('cdpage').classList.remove('show');document.getElementById('home').classList.add('show');}
+
+// ====== AI ======
+function rchat(){let h='';for(let m of msgs)h+=`<div class="chat-msg ${m.role==='user'?'you':'ai'}">${m.text}</div>`;document.getElementById('cm').innerHTML=h||'<div style="color:var(--sub);text-align:center;padding:20px;font-size:14px;">点 🤖 让AI帮你深度分析</div>';document.getElementById('cm').scrollTop=document.getElementById('cm').scrollHeight;}
+async function send(){let inp=document.getElementById('ci'),msg=inp.value.trim();if(!msg)return;inp.value='';if(!apiKey){msgs.push({role:'ai',text:'请先 ⚙ 设置 API Key'});rchat();return;}msgs.push({role:'user',text:msg});rchat();msgs.push({role:'ai',text:'<span class="loading">思考中</span>'});rchat();try{let note=document.getElementById('nt').value,tgs=curTags.join('、');let sys=`你是深度思考导师。用户复盘 ${sel}。${tgs?'标签：'+tgs:''}\n\n记录："${note||'（无）'}"\n\n帮他把碎片想法串起来，追问更深层问题。简洁有启发。`;let payload=[{role:'system',content:sys}];for(let i=Math.max(0,msgs.length-8);i<msgs.length-1;i++)if(!msgs[i].text.includes('思考中'))payload.push({role:msgs[i].role==='user'?'user':'assistant',content:msgs[i].text.replace(/<[^>]+>/g,'')});let r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},body:JSON.stringify({model:MODEL,messages:payload,max_tokens:600,temperature:0.7})});let d=await r.json();msgs.pop();msgs.push({role:'ai',text:d.choices?.[0]?.message?.content||'API异常'});}catch(e){msgs.pop();msgs.push({role:'ai',text:'网络错误'});}rchat();}
+async function askAI(){let note=document.getElementById('nt').value,tgs=curTags.join('、');if(!note.trim()){msgs.push({role:'ai',text:'先写点东西 😊'});rchat();return;}if(!apiKey){msgs.push({role:'ai',text:'请先 ⚙ 设置 API Key'});rchat();return;}msgs.push({role:'user',text:'帮我整理今天的记录'});rchat();msgs.push({role:'ai',text:'<span class="loading">分析中</span>'});rchat();try{let sys=`你是深度思考导师。用户复盘 ${sel}。${tgs?'标签：'+tgs:''}\n\n记录："${note}"\n\n请回复：\n🔗 核心主题\n🧩 想法关联（A↔B）\n❓ 追问（2-3个）\n💡 行动建议`;let r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`},body:JSON.stringify({model:MODEL,messages:[{role:'system',content:sys},{role:'user',content:note}],max_tokens:800,temperature:0.7})});let d=await r.json();msgs.pop();msgs.push({role:'ai',text:d.choices?.[0]?.message?.content||'API异常'});}catch(e){msgs.pop();msgs.push({role:'ai',text:'网络错误'});}rchat();}
+
+// ====== 设置 ======
+function showSet(){document.getElementById('home').classList.remove('show');document.getElementById('sp').classList.add('show');document.getElementById('ak').value=apiKey;document.getElementById('su').value=SB_URL;document.getElementById('sk').value=SB_KEY;}
+function closeSet(){document.getElementById('sp').classList.remove('show');document.getElementById('home').classList.add('show');}
+function saveSet(){apiKey=document.getElementById('ak').value;localStorage.setItem('ak',apiKey);localStorage.setItem('su',document.getElementById('su').value);localStorage.setItem('sk',document.getElementById('sk').value);closeSet();location.reload();}
+
+// ====== 启动 ======
+(async function(){
+  if (!SB_URL||!SB_KEY) {
+    // 没配置Supabase → 用localStorage离线模式
+    notes = JSON.parse(localStorage.getItem('rv')||'{}');
+    tagsDB = JSON.parse(localStorage.getItem('tags')||'{}');
+    todos = JSON.parse(localStorage.getItem('todos')||'{}');
+    let _saveAll = saveAll; saveAll = async function(){
+      localStorage.setItem('rv',JSON.stringify(notes));
+      localStorage.setItem('tags',JSON.stringify(tagsDB));
+      localStorage.setItem('todos',JSON.stringify(todos));
+    };
+    document.getElementById('loginPage').style.display='none';
+    document.getElementById('home').classList.add('show');
+    rc();
+    return;
+  }
+  sb = supabase.createClient(SB_URL,SB_KEY);
+  let {data:{user}} = await sb.auth.getUser();
+  if (user) {
+    document.getElementById('loginPage').style.display='none';
+    document.getElementById('home').classList.add('show');
+    await loadData(); rc();
+  }
+})();
+</script>
+</body>
+</html>
